@@ -53,3 +53,20 @@ resource "gcpsecure_service_account_key" "example" {
 - `key_id` (String) The key ID (last segment of the resource name).
 - `secret_manager_secret_version_name` (String) Full resource name of the Secret Manager version storing the key (if `secret_manager_secret_id` was set).
 - `alias_present` (Boolean) Whether the alias currently exists on the Secret Manager secret (used to detect drift).
+
+## Import
+
+Import a key by its full resource name. To also link the Secret Manager version that holds the key JSON, append the version name and, optionally, the alias, separated by commas:
+
+```
+<key name>[,<secret version name>[,<alias>]]
+```
+
+The secret version must be given explicitly because the only link between a key and its version is the key JSON in the secret payload, which the provider never reads.
+
+```hcl
+import {
+  to = gcpsecure_service_account_key.example
+  id = "projects/my-project/serviceAccounts/sa@my-project.iam.gserviceaccount.com/keys/KEY_ID,projects/my-project/secrets/sa_key/versions/1,current"
+}
+```

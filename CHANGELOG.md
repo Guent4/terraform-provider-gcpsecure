@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Import support for `gcpsecure_service_account_key`.
 - Initial release with `gcpsecure_service_account_key` resource.
 - Documentation in `docs/` for the Terraform Registry.
 - GitHub Actions: test workflow (build, lint, unit tests) and release workflow (HashiCorp community action).

@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 
 	iam "google.golang.org/api/iam/v1"
@@ -20,6 +21,12 @@ import (
 
 var _ resource.Resource = (*serviceAccountKeyResource)(nil)
 var _ resource.ResourceWithConfigure = (*serviceAccountKeyResource)(nil)
+var _ resource.ResourceWithImportState = (*serviceAccountKeyResource)(nil)
+
+var (
+	serviceAccountKeyNameRe = regexp.MustCompile(`^projects/([^/]+)/serviceAccounts/([^/]+)/keys/([^/]+)$`)
+	secretVersionNameRe     = regexp.MustCompile(`^projects/[^/]+/secrets/([^/]+)/versions/\d+$`)
+)
 
 type serviceAccountKeyResource struct {
 	providerData *ProviderData
@@ -405,4 +412,61 @@ func (r *serviceAccountKeyResource) Delete(ctx context.Context, req resource.Del
 	if err != nil && !strings.Contains(err.Error(), "404") && !strings.Contains(err.Error(), "NotFound") {
 		resp.Diagnostics.AddError("Failed to delete service account key", err.Error())
 	}
+}
+
+// The import ID is <key name>[,<secret version name>[,<alias>]]. The key's secret
+// version must be supplied because the only link between them is the key JSON in
+// the secret payload, which the provider deliberately never reads.
+func (r *serviceAccountKeyResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	state, err := parseServiceAccountKeyImportID(req.ID)
+	if err != nil {
+		resp.Diagnostics.AddError("Invalid import ID", err.Error())
+		return
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+}
+
+func parseServiceAccountKeyImportID(id string) (ServiceAccountKeyResourceModel, error) {
+	const format = "expected projects/PROJECT/serviceAccounts/EMAIL/keys/KEY_ID[,projects/PROJECT/secrets/SECRET_ID/versions/VERSION[,ALIAS]]"
+
+	parts := strings.Split(id, ",")
+	if len(parts) > 3 {
+		return ServiceAccountKeyResourceModel{}, fmt.Errorf("%s, got %q", format, id)
+	}
+	m := serviceAccountKeyNameRe.FindStringSubmatch(parts[0])
+	if m == nil {
+		return ServiceAccountKeyResourceModel{}, fmt.Errorf("invalid key name %q: %s", parts[0], format)
+	}
+
+	// Enabled and AliasPresent are refreshed by Read, which runs right after import.
+	state := ServiceAccountKeyResourceModel{
+		ID:                             types.StringValue(parts[0]),
+		Name:                           types.StringValue(parts[0]),
+		KeyID:                          types.StringValue(m[3]),
+		Project:                        types.StringValue(m[1]),
+		ServiceAccountID:               types.StringValue(m[2]),
+		SecretManagerSecret:            types.StringNull(),
+		SecretManagerSecretVersionName: types.StringNull(),
+		Alias:                          types.StringNull(),
+		AliasPresent:                   types.BoolValue(false),
+		Enabled:                        types.BoolValue(true),
+	}
+
+	if len(parts) >= 2 {
+		v := secretVersionNameRe.FindStringSubmatch(parts[1])
+		if v == nil {
+			return ServiceAccountKeyResourceModel{}, fmt.Errorf("invalid secret version name %q: %s", parts[1], format)
+		}
+		state.SecretManagerSecretVersionName = types.StringValue(parts[1])
+		state.SecretManagerSecret = types.StringValue(v[1])
+	}
+
+	if len(parts) == 3 {
+		if parts[2] == "" {
+			return ServiceAccountKeyResourceModel{}, fmt.Errorf("alias must not be empty: %s", format)
+		}
+		state.Alias = types.StringValue(parts[2])
+	}
+
+	return state, nil
 }
